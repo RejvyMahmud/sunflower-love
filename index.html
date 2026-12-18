@@ -1,0 +1,434 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>I Love You Orchy</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%; height: 100%; overflow: hidden;
+      background: #87ceeb;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+    }
+    #canvas-container { position: fixed; inset: 0; width: 100%; height: 100%; }
+    .hud {
+      position: fixed; bottom: 18px; right: 18px;
+      display: flex; align-items: center; gap: 10px; z-index: 20;
+    }
+    .pill {
+      display: inline-flex; align-items: center; gap: 7px;
+      padding: 9px 14px; border-radius: 999px;
+      border: 1px solid rgba(255, 255, 255, 0.55);
+      background: rgba(255, 250, 235, 0.7);
+      backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+      color: #4a3210; font-size: 13px; font-weight: 600;
+      text-decoration: none; cursor: pointer;
+      box-shadow: 0 6px 20px rgba(74, 50, 16, 0.14);
+    }
+    .hint {
+      position: fixed; bottom: 22px; left: 18px;
+      padding: 7px 13px; border-radius: 999px;
+      background: rgba(255, 250, 235, 0.55);
+      backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+      color: #5c3d14; font-size: 12px; font-weight: 500;
+      z-index: 20; pointer-events: none; transition: opacity 0.8s ease;
+    }
+    .hint.hidden { opacity: 0; }
+    #title-badge {
+      position: fixed; top: 18px; left: 50%; transform: translateX(-50%);
+      padding: 8px 18px; border-radius: 999px;
+      background: rgba(255, 250, 235, 0.6);
+      backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+      border: 1px solid rgba(255, 255, 255, 0.6);
+      color: #5a3808; font-size: 13px; font-weight: 600; letter-spacing: 0.05em;
+      z-index: 20; pointer-events: none; opacity: 0; transition: opacity 1.5s ease;
+      white-space: nowrap;
+    }
+    #title-badge.show { opacity: 1; }
+  </style>
+</head>
+<body>
+  <div id="canvas-container"></div>
+  <div id="title-badge">From Rejvy &bull; With Love</div>
+  <div id="hint" class="hint">Tap anywhere for music &bull; Drag to look around</div>
+  <div class="hud">
+    <a class="pill" href="https://open.spotify.com/search/RM%20Wild%20Flower" target="_blank" rel="noopener noreferrer">
+      <span>&#127925;</span><span>RM &ndash; Wild Flower</span>
+    </a>
+    <button id="audio-btn" class="pill" type="button">
+      <span id="audio-icon">&#128266;</span><span id="audio-label">Music</span>
+    </button>
+  </div>
+
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+        "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+      }
+    }
+  </script>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+    const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || window.innerWidth < 768;
+    const GRASS_COUNT = isMobile ? 55000 : 120000;
+    const SUNFLOWER_COUNT = isMobile ? 160 : 280;
+    const BEE_COUNT = isMobile ? 24 : 38;
+
+    const container = document.getElementById('canvas-container');
+    const scene = new THREE.Scene();
+    scene.fog = new THREE.FogExp2(0xfff0c8, 0.015);
+
+    const camera = new THREE.PerspectiveCamera(48, window.innerWidth / window.innerHeight, 0.1, 220);
+    camera.position.set(0, 6.2, isMobile ? 24 : 19);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.1;
+    container.appendChild(renderer.domElement);
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.05;
+    controls.maxPolarAngle = Math.PI * 0.47;
+    controls.minPolarAngle = 0.28;
+    controls.minDistance = 8;
+    controls.maxDistance = 42;
+    controls.target.set(0, 2.8, -2);
+
+    // SKY & SUN
+    const skyMat = new THREE.ShaderMaterial({
+      side: THREE.BackSide, depthWrite: false,
+      uniforms: {
+        uTop: { value: new THREE.Color(0x2f8be0) },
+        uMid: { value: new THREE.Color(0x88d2ff) },
+        uHor: { value: new THREE.Color(0xfff1c9) },
+        uSunDir: { value: new THREE.Vector3(-0.38, 0.46, -0.80).normalize() }
+      },
+      vertexShader: `varying vec3 vW; void main(){ vec4 w = modelMatrix*vec4(position,1.0); vW = w.xyz; gl_Position = projectionMatrix*viewMatrix*w; }`,
+      fragmentShader: `
+        uniform vec3 uTop, uMid, uHor, uSunDir; varying vec3 vW;
+        void main(){
+          vec3 d = normalize(vW); float h = clamp(d.y,0.0,1.0);
+          vec3 c = mix(uHor, uMid, smoothstep(0.0,0.28,h));
+          c = mix(c, uTop, smoothstep(0.25,0.9,h));
+          float s = max(dot(d, uSunDir), 0.0);
+          c += vec3(1.0,0.94,0.68)*pow(s,10.0)*0.42;
+          c += vec3(1.0,0.97,0.82)*pow(s,70.0)*0.8;
+          c = mix(c, vec3(1.0,0.99,0.92), smoothstep(0.996,0.9985,s));
+          gl_FragColor = vec4(c,1.0);
+        }
+      `
+    });
+    scene.add(new THREE.Mesh(new THREE.SphereGeometry(140, 32, 24), skyMat));
+
+    scene.add(new THREE.HemisphereLight(0xd4f0ff, 0x457322, 1.0));
+    const sunLight = new THREE.DirectionalLight(0xfff3c8, 2.0);
+    sunLight.position.set(-18, 28, -26);
+    scene.add(sunLight);
+    const fillLight = new THREE.DirectionalLight(0xffe19c, 0.75);
+    fillLight.position.set(14, 12, 20);
+    scene.add(fillLight);
+
+    // CLOUDS
+    const clouds = [];
+    const cloudMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1.0, transparent: true, opacity: 0.92 });
+    for (let i = 0; i < 12; i++) {
+      const g = new THREE.Group();
+      for (let j = 0; j < 5; j++) {
+        const m = new THREE.Mesh(new THREE.SphereGeometry(1.7 + Math.random() * 1.4, 10, 8), cloudMat);
+        m.position.set((j - 2) * 1.8, (Math.random() - 0.5) * 0.6, (Math.random() - 0.5) * 1.0);
+        m.scale.set(1.2, 0.65, 0.95);
+        g.add(m);
+      }
+      g.position.set((Math.random() - 0.5) * 95, 16 + Math.random() * 11, -24 - Math.random() * 48);
+      g.scale.setScalar(0.9 + Math.random() * 0.9);
+      g.userData.speed = 0.35 + Math.random() * 0.4;
+      scene.add(g);
+      clouds.push(g);
+    }
+
+    // GROUND
+    function groundHeight(x, z) {
+      return Math.sin(x * 0.08) * 0.55 + Math.cos(z * 0.075) * 0.48;
+    }
+    const groundGeo = new THREE.PlaneGeometry(120, 120, 64, 64);
+    groundGeo.rotateX(-Math.PI / 2);
+    const gp = groundGeo.attributes.position;
+    for (let i = 0; i < gp.count; i++) gp.setY(i, groundHeight(gp.getX(i), gp.getZ(i)));
+    groundGeo.computeVertexNormals();
+    scene.add(new THREE.Mesh(groundGeo, new THREE.MeshStandardMaterial({ color: 0x3f7020, roughness: 0.95 })));
+
+    // INSTANCED GRASS
+    const bladeGeo = new THREE.PlaneGeometry(0.08, 0.9, 1, 3);
+    bladeGeo.translate(0, 0.45, 0);
+    const gOff = new Float32Array(GRASS_COUNT * 3), gScl = new Float32Array(GRASS_COUNT), gAng = new Float32Array(GRASS_COUNT);
+    for (let i = 0; i < GRASS_COUNT; i++) {
+      const r = Math.sqrt(Math.random()) * 38, a = Math.random() * Math.PI * 2;
+      const x = Math.cos(a) * r, z = Math.sin(a) * r;
+      gOff[i * 3] = x; gOff[i * 3 + 1] = groundHeight(x, z); gOff[i * 3 + 2] = z;
+      gScl[i] = 0.6 + Math.random() * 0.9; gAng[i] = Math.random() * Math.PI * 2;
+    }
+    const instGrass = new THREE.InstancedBufferGeometry();
+    instGrass.index = bladeGeo.index;
+    instGrass.attributes.position = bladeGeo.attributes.position;
+    instGrass.attributes.uv = bladeGeo.attributes.uv;
+    instGrass.setAttribute('aOffset', new THREE.InstancedBufferAttribute(gOff, 3));
+    instGrass.setAttribute('aScale', new THREE.InstancedBufferAttribute(gScl, 1));
+    instGrass.setAttribute('aAngle', new THREE.InstancedBufferAttribute(gAng, 1));
+    instGrass.instanceCount = GRASS_COUNT;
+
+    const grassMat = new THREE.ShaderMaterial({
+      side: THREE.DoubleSide, uniforms: { uTime: { value: 0 } },
+      vertexShader: `
+        attribute vec3 aOffset; attribute float aScale; attribute float aAngle;
+        uniform float uTime; varying float vH;
+        void main(){
+          vH = uv.y; vec3 p = position; p.x *= mix(1.0,0.16,uv.y); p.y *= aScale;
+          float c = cos(aAngle), s = sin(aAngle);
+          vec3 rp = vec3(p.x*c - p.z*s, p.y, p.x*s + p.z*c);
+          rp.x += sin(uTime*1.8 + aOffset.x*0.3 + aOffset.z*0.25)*0.22*uv.y*uv.y;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(rp + aOffset, 1.0);
+        }
+      `,
+      fragmentShader: `varying float vH; void main(){ gl_FragColor = vec4(mix(vec3(0.16,0.36,0.09), vec3(0.56,0.78,0.22), vH), 1.0); }`
+    });
+    scene.add(new THREE.Mesh(instGrass, grassMat));
+
+    // DETAILED SUNFLOWER TEXTURE (Matching your reference image)
+    function createSunflowerTexture() {
+      const s = 512, c = document.createElement('canvas');
+      c.width = s; c.height = s;
+      const ctx = c.getContext('2d');
+      const cx = s / 2, cy = s / 2;
+
+      // Back layer pointed petals (golden orange)
+      const outerCount = 24;
+      for (let i = 0; i < outerCount; i++) {
+        const a = (i / outerCount) * Math.PI * 2;
+        ctx.save(); ctx.translate(cx, cy); ctx.rotate(a);
+        const pg = ctx.createLinearGradient(0, -60, 0, -245);
+        pg.addColorStop(0, '#c86a00'); pg.addColorStop(0.35, '#ffbe0b'); pg.addColorStop(1, '#fff078');
+        ctx.fillStyle = pg;
+        ctx.beginPath();
+        ctx.moveTo(0, -65);
+        ctx.quadraticCurveTo(26, -150, 0, -242);
+        ctx.quadraticCurveTo(-26, -150, 0, -65);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      // Front layer pointed petals (bright yellow)
+      for (let i = 0; i < outerCount; i++) {
+        const a = ((i + 0.5) / outerCount) * Math.PI * 2;
+        ctx.save(); ctx.translate(cx, cy); ctx.rotate(a);
+        const pg = ctx.createLinearGradient(0, -55, 0, -225);
+        pg.addColorStop(0, '#e08200'); pg.addColorStop(0.4, '#ffd624'); pg.addColorStop(1, '#fff59d');
+        ctx.fillStyle = pg;
+        ctx.beginPath();
+        ctx.moveTo(0, -60);
+        ctx.quadraticCurveTo(22, -140, 0, -224);
+        ctx.quadraticCurveTo(-22, -140, 0, -60);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      // Textured dark brown seed center
+      const cg = ctx.createRadialGradient(cx, cy, 12, cx, cy, 98);
+      cg.addColorStop(0, '#2e1605'); cg.addColorStop(0.6, '#592e0d'); cg.addColorStop(0.92, '#7d4412'); cg.addColorStop(1, '#b56e00');
+      ctx.fillStyle = cg;
+      ctx.beginPath(); ctx.arc(cx, cy, 96, 0, Math.PI * 2); ctx.fill();
+
+      // Seed dots spiral
+      ctx.fillStyle = 'rgba(255, 200, 90, 0.28)';
+      for (let i = 0; i < 190; i++) {
+        const r = Math.sqrt(i / 190) * 86;
+        const t = i * 2.39996;
+        ctx.beginPath();
+        ctx.arc(cx + Math.cos(t) * r, cy + Math.sin(t) * r, 2.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      return new THREE.CanvasTexture(c);
+    }
+
+    const headTex = createSunflowerTexture();
+    const headMat = new THREE.MeshBasicMaterial({ map: headTex, transparent: true, alphaTest: 0.15, side: THREE.DoubleSide });
+    const stemMat = new THREE.MeshStandardMaterial({ color: 0x3b7a24, roughness: 0.85 });
+    const leafMat = new THREE.MeshStandardMaterial({ color: 0x4b912b, roughness: 0.78, side: THREE.DoubleSide });
+
+    // Heart-shaped broad leaf matching your reference
+    const leafShape = new THREE.Shape();
+    leafShape.moveTo(0, 0);
+    leafShape.bezierCurveTo(0.65, 0.15, 0.75, 0.75, 0, 1.15);
+    leafShape.bezierCurveTo(-0.75, 0.75, -0.65, 0.15, 0, 0);
+    const leafGeo = new THREE.ShapeGeometry(leafShape, 8);
+    const headGeo = new THREE.PlaneGeometry(2.3, 2.3);
+    const stemGeo = new THREE.CylinderGeometry(0.055, 0.08, 1, 6);
+    stemGeo.translate(0, 0.5, 0);
+
+    const sunflowers = [];
+    const flowerPositions = [];
+
+    for (let i = 0; i < SUNFLOWER_COUNT; i++) {
+      // Full field spread with a gentle path right down the middle
+      let x = (Math.random() - 0.5) * 62;
+      let z = (Math.random() - 0.5) * 52 - 6;
+      const pathCenter = Math.sin(z * 0.1) * 3.0;
+      if (Math.abs(x - pathCenter) < 2.3 && z > -16) {
+        x += (x > pathCenter ? 2.6 : -2.6);
+      }
+
+      const scale = 0.72 + Math.random() * 0.72;
+      const h = (2.4 + Math.random() * 1.9) * scale;
+      const y = groundHeight(x, z);
+
+      const g = new THREE.Group();
+      g.position.set(x, y, z);
+
+      const stem = new THREE.Mesh(stemGeo, stemMat);
+      stem.scale.set(scale, h, scale);
+      g.add(stem);
+
+      for (let l = 0; l < 2; l++) {
+        const leaf = new THREE.Mesh(leafGeo, leafMat);
+        leaf.scale.setScalar(0.95 * scale);
+        leaf.position.y = h * (0.32 + l * 0.28);
+        leaf.rotation.y = l * Math.PI + (Math.random() - 0.5) * 0.9;
+        leaf.rotation.x = 0.95;
+        g.add(leaf);
+      }
+
+      const head = new THREE.Mesh(headGeo, headMat);
+      head.scale.setScalar(scale);
+      head.position.y = h;
+      head.lookAt(camera.position.x * 0.1, h + 1.0, 26);
+      g.add(head);
+
+      g.userData = { phase: Math.random() * Math.PI * 2, speed: 0.7 + Math.random() * 0.5, amp: 0.04 + Math.random() * 0.03 };
+      scene.add(g);
+      sunflowers.push(g);
+      if (i % 5 === 0) flowerPositions.push(new THREE.Vector3(x, y + h, z));
+    }
+
+    // "I LOVE YOU ORCHY" POP-UP MESSAGE
+    function createMessageTexture() {
+      const c = document.createElement('canvas');
+      c.width = 1400; c.height = 420;
+      const ctx = c.getContext('2d');
+      const glow = ctx.createRadialGradient(700, 210, 40, 700, 210, 560);
+      glow.addColorStop(0, 'rgba(255, 240, 170, 0.55)');
+      glow.addColorStop(1, 'rgba(255, 240, 170, 0.0)');
+      ctx.fillStyle = glow; ctx.fillRect(0, 0, c.width, c.height);
+
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.font = '800 112px "Segoe UI", system-ui, sans-serif';
+      ctx.lineWidth = 16; ctx.strokeStyle = 'rgba(72, 36, 4, 0.68)';
+      ctx.strokeText('I LOVE YOU', 700, 138);
+      ctx.fillStyle = '#fffdf2'; ctx.fillText('I LOVE YOU', 700, 138);
+
+      ctx.font = '900 152px "Segoe UI", system-ui, sans-serif';
+      ctx.lineWidth = 18; ctx.strokeStyle = 'rgba(72, 36, 4, 0.72)';
+      ctx.strokeText('ORCHY', 700, 286);
+      const tg = ctx.createLinearGradient(0, 210, 0, 360);
+      tg.addColorStop(0, '#fff7cc'); tg.addColorStop(0.55, '#ffd43b'); tg.addColorStop(1, '#ff9800');
+      ctx.fillStyle = tg; ctx.fillText('ORCHY', 700, 286);
+
+      return new THREE.CanvasTexture(c);
+    }
+
+    const msgMat = new THREE.MeshBasicMaterial({ map: createMessageTexture(), transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false });
+    const msgMesh = new THREE.Mesh(new THREE.PlaneGeometry(13.8, 4.14), msgMat);
+    msgMesh.position.set(0, -1.5, 1.5);
+    scene.add(msgMesh);
+
+    // BUZZING BEES
+    const bees = [];
+    const beeMat = new THREE.MeshStandardMaterial({ color: 0xffc400, roughness: 0.4 });
+    const stripeMat = new THREE.MeshStandardMaterial({ color: 0x1a1510, roughness: 0.6 });
+    const wingMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.7, side: THREE.DoubleSide });
+    for (let i = 0; i < BEE_COUNT; i++) {
+      const bee = new THREE.Group();
+      const body = new THREE.Mesh(new THREE.SphereGeometry(0.11, 8, 8), beeMat);
+      body.scale.set(0.95, 0.9, 1.45); bee.add(body);
+      const stripe = new THREE.Mesh(new THREE.TorusGeometry(0.095, 0.028, 6, 12), stripeMat);
+      stripe.position.z = 0.02; bee.add(stripe);
+      const wingL = new THREE.Mesh(new THREE.PlaneGeometry(0.16, 0.09), wingMat);
+      wingL.position.set(-0.09, 0.09, 0); wingL.rotation.x = -Math.PI / 2; bee.add(wingL);
+      const wingR = wingL.clone(); wingR.position.x = 0.09; bee.add(wingR);
+      const center = flowerPositions[i % flowerPositions.length].clone();
+      bee.userData = { center, angle: Math.random() * Math.PI * 2, speed: 1.5 + Math.random() * 1.4, radius: 1.0 + Math.random() * 2.0, yOff: 0.5 + Math.random() * 1.6, wingL, wingR };
+      scene.add(bee); bees.push(bee);
+    }
+
+    // GOLDEN POLLEN
+    const P_COUNT = isMobile ? 160 : 300;
+    const pPos = new Float32Array(P_COUNT * 3), pVel = new Float32Array(P_COUNT);
+    for (let i = 0; i < P_COUNT; i++) {
+      pPos[i * 3] = (Math.random() - 0.5) * 48; pPos[i * 3 + 1] = Math.random() * 12; pPos[i * 3 + 2] = (Math.random() - 0.5) * 38;
+      pVel[i] = 0.35 + Math.random() * 0.5;
+    }
+    const pGeo = new THREE.BufferGeometry(); pGeo.setAttribute('position', new THREE.BufferAttribute(pPos, 3));
+    scene.add(new THREE.Points(pGeo, new THREE.PointsMaterial({ color: 0xffe67a, size: 0.14, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false })));
+
+    // RM - WILD FLOWER AUDIO PLAYER
+    let audio = null, isPlaying = false;
+    const audioBtn = document.getElementById('audio-btn'), audioLabel = document.getElementById('audio-label'), audioIcon = document.getElementById('audio-icon'), hintEl = document.getElementById('hint');
+    function startMusic() {
+      if (!audio) audio = new Audio('wild-flower.mp3');
+      if (audio.paused) {
+        audio.play().catch(() => {}); isPlaying = true; audioLabel.textContent = 'Playing'; audioIcon.textContent = '🔊'; hintEl.classList.add('hidden');
+      } else {
+        audio.pause(); audio.currentTime = 0; isPlaying = false; audioLabel.textContent = 'Music'; audioIcon.textContent = '🔇';
+      }
+    }
+    audioBtn.addEventListener('click', (e) => { e.stopPropagation(); startMusic(); });
+    const unlock = () => { startMusic(); hintEl.classList.add('hidden'); window.removeEventListener('pointerdown', unlock); };
+    window.addEventListener('pointerdown', unlock, { passive: true });
+
+    // ANIMATION
+    const clock = new THREE.Clock(), badge = document.getElementById('title-badge');
+    function animate() {
+      requestAnimationFrame(animate);
+      const t = clock.getElapsedTime();
+      grassMat.uniforms.uTime.value = t;
+      for (const sf of sunflowers) sf.rotation.z = Math.sin(t * sf.userData.speed + sf.userData.phase) * sf.userData.amp;
+      for (const c of clouds) { c.position.x += c.userData.speed * 0.015; if (c.position.x > 58) c.position.x = -58; }
+      for (let i = 0; i < bees.length; i++) {
+        const b = bees[i], d = b.userData;
+        d.angle += 0.016 * d.speed;
+        b.position.set(d.center.x + Math.cos(d.angle) * d.radius, d.center.y + d.yOff + Math.sin(t * 5 + i) * 0.25, d.center.z + Math.sin(d.angle * 1.15) * d.radius);
+        b.rotation.y = -d.angle;
+        const fl = Math.sin(t * 48 + i) * 0.65;
+        d.wingL.rotation.z = fl; d.wingR.rotation.z = -fl;
+      }
+      const pa = pGeo.attributes.position;
+      for (let i = 0; i < P_COUNT; i++) {
+        let py = pa.getY(i) + pVel[i] * 0.012; if (py > 12) py = 0.5;
+        pa.setY(i, py); pa.setX(i, pa.getX(i) + Math.sin(t * 0.6 + i) * 0.004);
+      }
+      pa.needsUpdate = true;
+      const ease = 1 - Math.pow(1 - Math.min(Math.max((t - 0.5) / 2.0, 0), 1), 3);
+      msgMesh.position.y = -1.5 + ease * 6.8 + Math.sin(t * 1.4) * 0.14;
+      msgMat.opacity = Math.min(ease * 1.25, 1);
+      msgMesh.lookAt(camera.position);
+      if (t > 2.0) badge.classList.add('show');
+      controls.update(); renderer.render(scene, camera);
+    }
+    animate();
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+  </script>
+</body>
+</html>
